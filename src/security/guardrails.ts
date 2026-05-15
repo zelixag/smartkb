@@ -65,7 +65,7 @@ export class GuardrailMiddleware {
     // 输出端检查：防止泄露系统信息
     const sensitivePatterns = [
       /ANTHROPIC_API_KEY/i,
-      /sk-[a-zA-Z0-9]{20,}/,  // OpenAI key 格式
+      /sk-[a-zA-Z0-9_-]{20,}/,  // Anthropic/OpenAI key 格式
       /ghp_[a-zA-Z0-9]{36}/,  // GitHub token 格式
     ];
 

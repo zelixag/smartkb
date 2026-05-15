@@ -1,9 +1,11 @@
 /**
  * 第七章：文档摄入管道
- * 支持 PDF / DOCX / TXT
+ * 支持 PDF / DOCX / TXT / MD
+ * 分块后存入检索索引（内存 / Qdrant）
  */
 import fs from 'fs';
 import path from 'path';
+import { KBRetriever } from './retriever';
 
 export interface IngestResult {
   docId: string;
@@ -23,13 +25,11 @@ export async function ingestDocument(filePath: string): Promise<IngestResult> {
     if (ext === '.txt' || ext === '.md') {
       text = fs.readFileSync(filePath, 'utf-8');
     } else if (ext === '.pdf') {
-      // 第七章：接入 pdf-parse
       const pdfParse = await import('pdf-parse');
       const buffer = fs.readFileSync(filePath);
       const data = await pdfParse.default(buffer);
       text = data.text;
     } else if (ext === '.docx') {
-      // 第七章：接入 mammoth
       const mammoth = await import('mammoth');
       const result = await mammoth.extractRawText({ path: filePath });
       text = result.value;
@@ -37,10 +37,18 @@ export async function ingestDocument(filePath: string): Promise<IngestResult> {
       throw new Error(`不支持的文件格式: ${ext}`);
     }
 
-    const chunks = semanticChunk(text);
-    // TODO: 接入 Qdrant 存储 chunks
+    if (!text.trim()) {
+      throw new Error('文档内容为空，无法索引');
+    }
 
-    return { docId, title: path.basename(filePath), chunks: chunks.length, success: true };
+    const chunks = semanticChunk(text);
+    const fileName = path.basename(filePath);
+
+    // 存入检索索引（内存存储；Qdrant 路径见 retriever.ts TODO）
+    KBRetriever.addChunks(docId, fileName, chunks);
+    console.log(`[Ingest] ${fileName} → ${chunks.length} chunks 已索引 (总数: ${KBRetriever.getStoreSize()})`);
+
+    return { docId, title: fileName, chunks: chunks.length, success: true };
   } catch (e) {
     return {
       docId, title: path.basename(filePath), chunks: 0, success: false,
@@ -50,7 +58,6 @@ export async function ingestDocument(filePath: string): Promise<IngestResult> {
 }
 
 function semanticChunk(text: string, maxChunkSize = 1000): string[] {
-  // 简单语义分块：按段落切分，超过阈值再切
   const paragraphs = text.split(/\n\n+/);
   const chunks: string[] = [];
   let current = '';
